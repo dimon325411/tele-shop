@@ -250,7 +250,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await app.notifications.deliver_batch()).retried, 1)
         self.assertEqual((await app.notifications.deliver_batch()).sent, 0)  # waits 30 s
         app.clock.advance(seconds=31)
-        app.notifier.fail_with = ConnectionError("network")
+        app.notifier.fail_with = ValueError("message rejected")  # not a network problem: 5 attempts, then failed
         for _ in range(4):
             await app.notifications.deliver_batch()
             app.clock.advance(hours=1)
@@ -258,6 +258,36 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report.failed, 1)
         n = next(iter(app.repo.notifications.values()))
         self.assertEqual((n.status, n.attempts), (NotificationStatus.FAILED, 5))
+
+    async def test_network_outage_does_not_lose_notification(self):
+        app = self.app
+        search = await app.searches.create(self.user, draft())
+        await app.monitoring.check_search(search.id)
+        app.mock.publish(listing("t", "Rower T"))
+        await app.monitoring.check_search(search.id)
+        app.notifier.fail_with = ConnectionError("network")
+        for _ in range(8):  # ~2 h of Telegram being unreachable
+            report = await app.notifications.deliver_batch()
+            self.assertEqual(report.failed, 0)
+            app.clock.advance(minutes=31)
+        app.notifier.fail_with = None
+        app.clock.advance(minutes=13)  # retries are at most ~12 min apart during an outage
+        self.assertEqual((await app.notifications.deliver_batch()).sent, 1)
+
+    async def test_network_errors_give_up_after_retry_window(self):
+        app = self.app
+        search = await app.searches.create(self.user, draft())
+        await app.monitoring.check_search(search.id)
+        app.mock.publish(listing("w", "Rower W"))
+        await app.monitoring.check_search(search.id)
+        app.notifier.fail_with = ConnectionError("network")
+        failed = 0
+        for _ in range(30):
+            failed += (await app.notifications.deliver_batch()).failed
+            app.clock.advance(minutes=31)
+        self.assertEqual(failed, 1)
+        n = next(iter(app.repo.notifications.values()))
+        self.assertEqual(n.status, NotificationStatus.FAILED)
 
     async def test_user_blocked_bot(self):
         app = self.app

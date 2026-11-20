@@ -40,7 +40,10 @@ if __name__ == "__main__":
             "-c", "listen_addresses=", "-c", f"unix_socket_directories={ROOT / 'data/pg-socket'}",
             "-c", "unix_socket_permissions=0700",
         ], keep_alive=True)
-        install("pl.telegrammarket.bot", [str(ROOT / ".venv/bin/python"), "-m", "app.dev_run"], keep_alive=True)
+        # caffeinate keeps the Mac from idle-sleeping while the bot runs (-i), and from system sleep on
+        # power adapter (-s). Closing the lid still sleeps a MacBook unless an external display is attached.
+        install("pl.telegrammarket.bot", ["/usr/bin/caffeinate", "-i", "-s",
+                                          str(ROOT / ".venv/bin/python"), "-m", "app.dev_run"], keep_alive=True)
         install("pl.telegrammarket.backup", [str(ROOT / "scripts/backup_postgres.sh")],
                 calendar={"Hour": 3, "Minute": 15})
     install("pl.telegrammarket.report", [str(ROOT / ".venv/bin/python"),

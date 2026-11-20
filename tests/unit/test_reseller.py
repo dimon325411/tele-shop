@@ -39,6 +39,49 @@ class VariantTests(unittest.TestCase):
             self.assertFalse(is_junk(title), title)
 
 
+class ConsoleVariantTests(unittest.TestCase):
+    def test_playstation(self):
+        cases = {
+            "PS5 Slim z napędem 1TB": "ps5_disc",
+            "PlayStation 5 Slim Digital Edition": "ps5_digital",
+            "Konsola PS5 slim bez napędu + pad": "ps5_digital",
+            "Sony PS5 CFI-2016 + 2 pady": "ps5_disc",
+            "PS5 Fat z napędem": "ps5_disc",
+            "Playstation 5 CFI-1116B Digital": "ps5_digital",
+            "PS5 Pro 2TB": "ps5pro",
+            "Sony CFI-7016": "ps5pro",
+            "PlayStation 5 z grami": "ps5_disc",
+            "PS5 digital edition": "ps5_digital",
+        }
+        for title, want in cases.items():
+            self.assertEqual(variant_of(title, "konsole"), want, title)
+
+    def test_xbox(self):
+        self.assertEqual(variant_of("Xbox Series X 1TB", "konsole"), "xsx")
+        self.assertEqual(variant_of("Xbox Series X Digital", "konsole"), "xsx_digital")
+        self.assertEqual(variant_of("Xbox Series S 512GB", "konsole"), "xss_512gb")
+        self.assertEqual(variant_of("Xbox series s 1 TB czarny", "konsole"), "xss_1tb")
+        self.assertEqual(variant_of("Xbox Series S", None), "xss_512gb")
+
+    def test_console_words_do_not_change_other_categories(self):
+        self.assertEqual(variant_of("iPhone 15 Pro 256GB", "iphone"), "256gb")
+        pc = variant_of("Komputer i5 12400 RTX 3060 12GB 16GB RAM 512GB SSD + pad xbox", "komputery")
+        self.assertTrue(pc and pc.startswith("i512400_rtx3060"), pc)
+
+    def test_console_accessories_are_junk(self):
+        for title in ["Pad do PS5 DualSense", "Gra FIFA 25 PS5", "Podstawka chłodząca PS5", "Napęd do PS5 Slim",
+                      "PlayStation Portal", "Kontroler Xbox Series X", "DualSense Edge"]:
+            self.assertTrue(is_junk(title), title)
+        for title in ["Sprzedam gry na PS5", "Mortal Kombat 1 Kollectors Edition PlayStation 5 (PS5)",
+                      "Zestaw PlayStation 4 Slim + 2 Pady + 4 Gry", "PAKIET GIER na konsolę XBOX Series X",
+                      "Gry konsola PlayStation 4, PlayStation 5", "Seria Assassins creed ps4/ps5"]:
+            self.assertTrue(is_junk(title), title)
+        for title in ["PS5 Slim + pad + gra", "Konsola PS5 z dwoma padami", "Xbox Series X + gry",
+                      "Konsola ps5 z napedem na plyty i grami", "Gry i konsola Xbox series s",
+                      "Komputer do gier RTX 4060 i5 12400 + XBOX GAME PASS"]:
+            self.assertFalse(is_junk(title), title)
+
+
 class CategoryTests(unittest.IsolatedAsyncioTestCase):
     def test_url_and_parse_with_category(self):
         cats = OlxCategories({"konsole": [1022, 1023], "iphone": [2001]})
@@ -209,3 +252,34 @@ class WizardDealToggleTests(unittest.TestCase):
         self.assertEqual(seen, [10, 15, 20, 30, None])
         w.on_callback(state, "wz:deal")
         self.assertEqual(w.draft(state).deal_min_discount, 10)
+
+
+class MacbookVariantTests(unittest.TestCase):
+    """Real OLX title formats (Nov 2026); before the fix most of them had no configuration."""
+
+    def test_common_title_formats(self):
+        from app.domain.variants import variant_of
+        cases = {
+            "MacBook Air M1 8GB 256GB": "macbookairm1_ram8gb_ssd256gb",
+            "MacBook Air M2 16GB 512GB SSD": "macbookairm2_ram16gb_ssd512gb",
+            "Apple MacBook Air M1 8/256 stan idealny": "macbookairm1_ram8gb_ssd256gb",
+            "MacBook Air 15,3” M3 / 8 GB / 256 GB – idealny stan": "macbookairm3_ram8gb_ssd256gb",
+            "MacBook Pro 14\" Apple M1 Pro | 32 GB RAM | 512GB": "macbookprom1pro_ram32gb_ssd512gb",
+            "Macbook m1 pro 16/1Tb 14 inch": "macbookprom1pro_ram16gb_ssd1tb",
+            "MacBook Pro A2992 14\" M3 PRO 36GB 512GB": "macbookprom3pro_ram36gb_ssd512gb",
+            "M1 Max 64gb 2tb SDD Apple MacBook Pro 16": "macbookprom1max_ram64gb_ssd2tb",
+            "MacBook 14 m2 pro 16 RAM 1 TB": "macbookprom2pro_ram16gb_ssd1tb",
+        }
+        for title, expected in cases.items():
+            self.assertEqual(variant_of(title, "laptopy"), expected, title)
+
+    def test_storage_only_is_its_own_group_and_no_spec_is_skipped(self):
+        from app.domain.variants import variant_of
+        self.assertEqual(variant_of("MacBook Air M2 256GB", "laptopy"), "macbookairm2_ramnn_ssd256gb")
+        self.assertIsNone(variant_of("MacBook Air M1 2020", "laptopy"))
+
+    def test_m1_pro_chip_is_not_plain_m1(self):
+        from app.domain.variants import product_model
+        self.assertEqual(product_model("MacBook Pro 14 M1 Pro 16GB 512GB"), "macbookprom1pro")
+        self.assertEqual(product_model("MacBook Pro M1 8GB 256GB"), "macbookprom1")
+        self.assertEqual(product_model("iPhone 15 Pro 256GB"), "iphone15pro")

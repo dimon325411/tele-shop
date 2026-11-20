@@ -26,6 +26,16 @@ from app.storage.repo import Repository
 
 log = logging.getLogger(__name__)
 PRICE_WINDOW_DAYS = 30
+NETWORK_RETRY_WINDOW = timedelta(hours=12)
+_TRANSIENT_NAMES = {"TelegramNetworkError", "TelegramServerError", "ClientError", "ClientConnectorError",
+                    "ServerDisconnectedError"}
+
+
+def is_transient(exc: BaseException) -> bool:
+    """Network trouble or a 5xx from Telegram — worth retrying later, not a broken message."""
+    if isinstance(exc, (ConnectionError, TimeoutError, OSError)):
+        return True
+    return any(cls.__name__ in _TRANSIENT_NAMES for cls in type(exc).__mro__)
 
 
 class NotifierBlocked(Exception):
@@ -157,11 +167,15 @@ class NotificationService:
             report.retried += 1
         except Exception as exc:  # network errors etc.
             attempts = n.attempts + 1
-            if attempts >= self.settings.notification_max_attempts:
+            # Telegram being unreachable for an hour (live case 20.11) must not burn a hot deal:
+            # network/server errors keep retrying until the notification is NETWORK_RETRY_WINDOW old.
+            age = now - (n.created_at or now)
+            keep_trying = is_transient(exc) and age < NETWORK_RETRY_WINDOW
+            if attempts >= self.settings.notification_max_attempts and not keep_trying:
                 await self.repo.finish_notification(n.id, NotificationStatus.FAILED.value, now, repr(exc)[:300])
                 report.failed += 1
             else:
-                delay = backoff_seconds(attempts, base=30, cap=1800)
+                delay = backoff_seconds(attempts, base=30, cap=600 if keep_trying else 1800)  # ~every 10 min in an outage
                 await self.repo.finish_notification(n.id, NotificationStatus.PENDING.value, now, repr(exc)[:300],
                                                     next_attempt_at=now + timedelta(seconds=delay))
                 report.retried += 1
