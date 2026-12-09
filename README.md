@@ -147,6 +147,10 @@ The macOS user agents installed by `python scripts/install_local_services.py` st
 private local PostgreSQL socket and bot after login. They create a `pg_dump` backup at
 03:15 and refresh aggregate CSV reports in `data/reports/` at 03:30. Data and database
 binaries are under ignored `data/`; keep this directory when updating the code.
+The launch agent uses `scripts/start_postgres.sh` because the copied PostgreSQL
+binaries still reference their original `/tmp/telegram-market-services` install
+prefix; the wrapper restores that symlink after macOS clears `/tmp`. Daily backups
+verify the archive before replacing it and rotate oversized service logs.
 
 The daily Google Sheets sync runs at 03:45 once `GOOGLE_SHEET_ID` and
 `GOOGLE_CREDENTIALS_FILE` are configured in `.env`. Install `requirements.txt`, create a
